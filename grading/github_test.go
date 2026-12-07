@@ -2943,6 +2943,46 @@ jobs:
 	}
 }
 
+// Functional-language formatters fail only in their explicit check forms.
+// Dune's @fmt alias and fmt command also fail when formatting changes files.
+func TestFunctionalLanguageFormattersGradeCorrectly(t *testing.T) {
+	for run, expected := range map[string]Verdict{
+		"ormolu --mode check src/Main.hs":                         Enforcing,
+		"fourmolu -m check src":                                   Enforcing,
+		"npx elm-format --validate src":                           Enforcing,
+		"gleam format --check src test":                           Enforcing,
+		"ocamlformat --check bin/main.ml":                         Enforcing,
+		"opam exec -- dune build @fmt":                            Enforcing,
+		"dune build @@fmt":                                        Enforcing,
+		"dune fmt":                                                Enforcing,
+		"dune fmt --preview":                                      Enforcing,
+		"dune build @fmt || true":                                 Advisory,
+		"fourmolu -i src":                                         "",
+		"ormolu --mode inplace src/Main.hs":                       "",
+		"elm-format --yes src":                                    "",
+		"gleam format src":                                        "",
+		"ocamlformat -i bin/main.ml":                              "",
+		"dune build @install":                                     "",
+	} {
+		workflow := "on: pull_request\njobs:\n  format:\n    steps:\n      - run: " + run + "\n"
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+		if expected == "" {
+			assert.NotContains(t, verdicts, "Linter", run)
+			continue
+		}
+		assert.Equal(t, expected, verdicts["Linter"], run)
+	}
+
+	for _, action := range []string{
+		"haskell-actions/run-fourmolu@v11",
+		"ocaml/setup-ocaml/lint-fmt@v3",
+	} {
+		workflow := "on: pull_request\njobs:\n  format:\n    steps:\n      - uses: " + action + "\n"
+		verdicts := gradeFile(t, parser.NewGithubParser(), ".github/workflows/ci.yml", workflow)
+		assert.Equal(t, Enforcing, verdicts["Linter"], action)
+	}
+}
+
 func TestScalafmtActionArgumentsInputGradesCorrectly(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
